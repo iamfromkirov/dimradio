@@ -7,30 +7,43 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
-import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** Экран: заголовок, станции, статус, внизу «Пауза» и «Выход». */
+/** Экран: шапка, список станций, внизу Prev / Play-Pause / Next и Refresh / Exit. */
 public class MainActivity extends Activity implements RadioService.Listener {
-    private RadioGroup stationGroup;
+    // Палитра
+    private static final int BACKGROUND = 0xFF14171C;
+    private static final int HEADER = 0xFF26374A;
+    private static final int CARD = 0xFF1D222A;
+    private static final int BUTTON = 0xFF272E38;
+    private static final int SELECTED = 0xFF2C4156;
+    private static final int ACCENT = 0xFF7FA7C9;
+    private static final int TEXT = 0xFFE6E9ED;
+    private static final int MUTED = 0xFF8D97A5;
+    private static final int EXIT_TEXT = 0xFFD98C8C;
+
+    private LinearLayout stationList;
     private TextView statusView;
     private TextView detailsView;
-    private Button retryButton;
-    private Button playButton;
+    private ImageButton playButton;
+    private View prevButton;
+    private View nextButton;
     private List<String> shownStations = new ArrayList<>();
+    private String shownSelected;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -58,64 +71,146 @@ public class MainActivity extends Activity implements RadioService.Listener {
     }
 
     private void buildUi() {
-        LinearLayout column = new LinearLayout(this);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(dp(20), dp(16), dp(20), dp(16));
+        LinearLayout screen = new LinearLayout(this);
+        screen.setOrientation(LinearLayout.VERTICAL);
+        screen.setBackgroundColor(BACKGROUND);
 
-        TextView title = text(28, Color.WHITE);
+        // ---------- шапка ----------
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable headerShape = shape(HEADER, 0);
+        float r = dp(28);
+        headerShape.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
+        header.setBackground(headerShape);
+
+        TextView title = text(26, TEXT);
         title.setText("DIMRADIO");
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        column.addView(title, matchWrap());
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setLetterSpacing(0.18f);
+        header.addView(title, matchWrap(0));
+        statusView = text(15, ACCENT);
+        header.addView(statusView, matchWrap(8));
+        detailsView = text(12, MUTED);
+        header.addView(detailsView, matchWrap(2));
+        screen.addView(header, matchWrap(0));
 
-        stationGroup = new RadioGroup(this);
+        // ---------- окно со станциями ----------
+        stationList = new LinearLayout(this);
+        stationList.setOrientation(LinearLayout.VERTICAL);
+        stationList.setPadding(dp(8), dp(8), dp(8), dp(8));
+
         ScrollView scroll = new ScrollView(this);
-        scroll.addView(stationGroup);
-        LinearLayout.LayoutParams fill = new LinearLayout.LayoutParams(
+        scroll.addView(stationList);
+        scroll.setBackground(shape(CARD, 20));
+        scroll.setClipToOutline(true);
+        LinearLayout.LayoutParams listParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        fill.topMargin = dp(12);
-        column.addView(scroll, fill);
+        listParams.setMargins(dp(16), dp(16), dp(16), 0);
+        screen.addView(scroll, listParams);
 
-        statusView = text(16, Color.parseColor("#4DA3FF"));
-        column.addView(statusView, matchWrap());
-        detailsView = text(12, Color.parseColor("#8A94A6"));
-        column.addView(detailsView, matchWrap());
+        // ---------- управление ----------
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.VERTICAL);
 
-        retryButton = new Button(this);
-        retryButton.setText("🔄 Обновить");
-        retryButton.setOnClickListener(v -> startService(command(RadioService.ACTION_RELOAD)));
-        column.addView(retryButton, matchWrap());
+        LinearLayout transport = new LinearLayout(this);
+        transport.setGravity(Gravity.CENTER);
+        prevButton = button("Prev", R.drawable.ic_prev, TEXT, RadioService.ACTION_PREV);
+        transport.addView(prevButton, new LinearLayout.LayoutParams(0, dp(56), 1f));
 
-        LinearLayout buttons = new LinearLayout(this);
-        playButton = new Button(this);
+        playButton = new ImageButton(this);
+        GradientDrawable circle = shape(ACCENT, 0);
+        circle.setShape(GradientDrawable.OVAL);
+        playButton.setBackground(ripple(circle));
+        playButton.setImageTintList(ColorStateList.valueOf(BACKGROUND));
+        playButton.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        playButton.setPadding(dp(20), dp(20), dp(20), dp(20));
         playButton.setOnClickListener(v -> startService(command(RadioService.ACTION_TOGGLE)));
-        buttons.addView(playButton, half());
+        LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(dp(80), dp(80));
+        playParams.setMargins(dp(16), 0, dp(16), 0);
+        transport.addView(playButton, playParams);
 
-        Button exitButton = new Button(this);
-        exitButton.setText("✕ Выход");
-        exitButton.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#CC3333")));
-        exitButton.setOnClickListener(v -> startService(command(RadioService.ACTION_EXIT)));
-        buttons.addView(exitButton, half());
-        column.addView(buttons, matchWrap());
+        nextButton = button("Next", R.drawable.ic_next, TEXT, RadioService.ACTION_NEXT);
+        transport.addView(nextButton, new LinearLayout.LayoutParams(0, dp(56), 1f));
+        controls.addView(transport, matchWrap(0));
 
-        // Обёртка учитывает системные панели (Android 15 рисует под ними)
-        FrameLayout root = new FrameLayout(this);
-        root.setFitsSystemWindows(true);
-        root.addView(column);
-        setContentView(root);
+        LinearLayout bottom = new LinearLayout(this);
+        LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(0, dp(52), 1f);
+        refreshParams.rightMargin = dp(6);
+        bottom.addView(button("Refresh", R.drawable.ic_refresh, TEXT,
+                RadioService.ACTION_RELOAD), refreshParams);
+        LinearLayout.LayoutParams exitParams = new LinearLayout.LayoutParams(0, dp(52), 1f);
+        exitParams.leftMargin = dp(6);
+        bottom.addView(button("Exit", R.drawable.ic_exit, EXIT_TEXT,
+                RadioService.ACTION_EXIT), exitParams);
+        controls.addView(bottom, matchWrap(16));
+        screen.addView(controls, matchWrap(0));
+
+        // Отступы под системные панели (Android 15 рисует приложение под ними)
+        screen.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.setPadding(insets.getSystemWindowInsetLeft(), 0,
+                    insets.getSystemWindowInsetRight(), 0);
+            header.setPadding(dp(20), insets.getSystemWindowInsetTop() + dp(18), dp(20), dp(18));
+            controls.setPadding(dp(16), dp(20), dp(16),
+                    insets.getSystemWindowInsetBottom() + dp(16));
+            return insets;
+        });
+        header.setPadding(dp(20), dp(18), dp(20), dp(18));
+        controls.setPadding(dp(16), dp(20), dp(16), dp(16));
+        setContentView(screen);
+    }
+
+    /** Кнопка с закруглёнными краями: значок и подпись. */
+    private View button(String label, int icon, int color, String action) {
+        LinearLayout view = new LinearLayout(this);
+        view.setGravity(Gravity.CENTER);
+        view.setBackground(ripple(shape(BUTTON, 18)));
+        view.setClickable(true);
+        view.setFocusable(true);
+        view.setOnClickListener(v -> startService(command(action)));
+
+        ImageView image = new ImageView(this);
+        image.setImageResource(icon);
+        image.setImageTintList(ColorStateList.valueOf(color));
+        view.addView(image, new LinearLayout.LayoutParams(dp(20), dp(20)));
+
+        TextView caption = new TextView(this);
+        caption.setText(label);
+        caption.setTextSize(15);
+        caption.setTextColor(color);
+        caption.setPadding(dp(6), 0, 0, 0);
+        view.addView(caption);
+        return view;
     }
 
     @Override
     public void onState(RadioService.State state) {
-        if (!shownStations.equals(state.stations)) showStations(state.stations);
-        for (int i = 0; i < stationGroup.getChildCount(); i++) {
-            RadioButton button = (RadioButton) stationGroup.getChildAt(i);
-            button.setChecked(button.getText().toString().equals(state.station));
+        boolean listChanged = !shownStations.equals(state.stations);
+        boolean selectionChanged = state.station != null && !state.station.equals(shownSelected);
+        if (listChanged) showStations(state.stations);
+        shownSelected = state.station;
+
+        for (int i = 0; i < stationList.getChildCount(); i++) {
+            TextView row = (TextView) stationList.getChildAt(i);
+            boolean selected = row.getText().toString().equals(state.station);
+            row.setBackground(ripple(shape(selected ? SELECTED : Color.TRANSPARENT, 14)));
+            row.setTextColor(selected ? Color.WHITE : TEXT);
+            row.setSelected(selected);
+            // при Prev/Next подкручиваем список к выбранной станции
+            if (selected && (selectionChanged || listChanged)) {
+                row.post(() -> row.requestRectangleOnScreen(
+                        new android.graphics.Rect(0, 0, row.getWidth(), row.getHeight())));
+            }
         }
+
         statusView.setText(state.status);
         detailsView.setText(state.details);
-        retryButton.setVisibility(state.loadFailed ? View.VISIBLE : View.GONE);
-        playButton.setText(state.playing ? "⏸ Пауза" : "▶ Играть");
-        playButton.setEnabled(state.station != null);
+        playButton.setImageResource(state.playing ? R.drawable.ic_pause : R.drawable.ic_play);
+        playButton.setContentDescription("Play/Pause");
+        boolean ready = state.station != null;
+        for (View view : new View[]{prevButton, playButton, nextButton}) {
+            view.setEnabled(ready);
+            view.setAlpha(ready ? 1f : 0.4f);
+        }
     }
 
     @Override
@@ -125,17 +220,35 @@ public class MainActivity extends Activity implements RadioService.Listener {
 
     private void showStations(List<String> stations) {
         shownStations = new ArrayList<>(stations);
-        stationGroup.removeAllViews();
+        stationList.removeAllViews();
         for (String name : stations) {
-            RadioButton button = new RadioButton(this);
-            button.setId(View.generateViewId());
-            button.setText(name);
-            button.setTextSize(20);
-            button.setPadding(dp(8), dp(14), dp(8), dp(14));
-            button.setOnClickListener(v -> startService(
+            TextView row = new TextView(this);
+            row.setText(name);
+            row.setTextSize(18);
+            row.setTextColor(TEXT);
+            row.setPadding(dp(16), dp(16), dp(16), dp(16));
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setOnClickListener(v -> startService(
                     command(RadioService.ACTION_STATION).putExtra(RadioService.EXTRA_STATION, name)));
-            stationGroup.addView(button, matchWrap());
+            stationList.addView(row, matchWrap(2));
         }
+    }
+
+    private GradientDrawable shape(int color, int radius) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radius));
+        return drawable;
+    }
+
+    private RippleDrawable ripple(GradientDrawable content) {
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(Color.WHITE);
+        mask.setShape(content.getShape() == GradientDrawable.OVAL
+                ? GradientDrawable.OVAL : GradientDrawable.RECTANGLE);
+        mask.setCornerRadius(dp(16));
+        return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), content, mask);
     }
 
     private TextView text(int size, int color) {
@@ -146,14 +259,10 @@ public class MainActivity extends Activity implements RadioService.Listener {
         return view;
     }
 
-    private LinearLayout.LayoutParams matchWrap() {
-        return new LinearLayout.LayoutParams(
+    private LinearLayout.LayoutParams matchWrap(int top) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    }
-
-    private LinearLayout.LayoutParams half() {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(64), 1f);
-        params.setMargins(dp(4), dp(8), dp(4), 0);
+        params.topMargin = dp(top);
         return params;
     }
 

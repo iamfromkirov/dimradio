@@ -35,6 +35,8 @@ public class RadioService extends Service implements Player.Listener {
     static final String ACTION_START = "ru.dimradio.START";
     static final String ACTION_STATION = "ru.dimradio.STATION";
     static final String ACTION_TOGGLE = "ru.dimradio.TOGGLE";
+    static final String ACTION_PREV = "ru.dimradio.PREV";
+    static final String ACTION_NEXT = "ru.dimradio.NEXT";
     static final String ACTION_RELOAD = "ru.dimradio.RELOAD";
     static final String ACTION_EXIT = "ru.dimradio.EXIT";
     static final String EXTRA_STATION = "station";
@@ -51,7 +53,6 @@ public class RadioService extends Service implements Player.Listener {
         String status = "Загрузка станций...";
         String details = "";
         boolean playing;       // пользователь хочет слушать
-        boolean loadFailed;
     }
 
     interface Listener {
@@ -86,7 +87,6 @@ public class RadioService extends Service implements Player.Listener {
         state.status = "Загрузка станций...";
         state.details = "";
         state.playing = false;
-        state.loadFailed = false;
 
         NotificationChannel channel = new NotificationChannel(
                 CHANNEL, "Воспроизведение", NotificationManager.IMPORTANCE_LOW);
@@ -130,6 +130,10 @@ public class RadioService extends Service implements Player.Listener {
             if (state.playing) pause(); else play();
         } else if (ACTION_STATION.equals(action)) {
             select(intent.getStringExtra(EXTRA_STATION));
+        } else if (ACTION_PREV.equals(action)) {
+            step(-1);
+        } else if (ACTION_NEXT.equals(action)) {
+            step(1);
         } else if (ACTION_RELOAD.equals(action) || stations.isEmpty()) {
             loadPlaylist();
         }
@@ -139,7 +143,6 @@ public class RadioService extends Service implements Player.Listener {
     private void loadPlaylist() {
         if (loading) return;
         loading = true;
-        state.loadFailed = false;
         setStatus("⏳ Загрузка станций...", "");
         new Thread(() -> {
             try {
@@ -154,18 +157,35 @@ public class RadioService extends Service implements Player.Listener {
     private void onPlaylist(Playlist playlist) {
         if (destroyed) return;
         loading = false;
+        boolean first = state.station == null;
+        List<String> oldUrls = first ? null : stations.get(state.station);
         stations = playlist.stations;
         state.stations = new ArrayList<>(stations.keySet());
         state.details = (playlist.fromCache ? "Сохранённый плейлист" : "Плейлист обновлён")
                 + ", станций: " + stations.size();
-        select(state.stations.get(0));
+
+        if (first) {
+            select(state.stations.get(0));
+        } else if (!stations.containsKey(state.station)) {
+            // текущую станцию убрали из плейлиста
+            state.station = state.stations.get(0);
+            streamIndex = 0;
+            if (state.playing) connect(); else setStatus("⏸ Пауза", state.details);
+        } else if (state.playing && !stations.get(state.station).equals(oldUrls)) {
+            streamIndex = 0;
+            connect();
+        } else {
+            // поток не менялся — не прерываем
+            String status = !state.playing ? "⏸ Пауза"
+                    : player.getPlaybackState() == Player.STATE_READY ? "▶ В эфире" : "⏳ Подключение...";
+            setStatus(status, state.details);
+        }
     }
 
     private void onPlaylistError(Exception e) {
         if (destroyed) return;
         loading = false;
-        state.loadFailed = true;
-        setStatus("⛔ Ошибка загрузки", String.valueOf(e.getMessage()));
+        setStatus("⛔ Ошибка загрузки", "Нажмите Refresh. " + e.getMessage());
     }
 
     private void select(String name) {
@@ -173,6 +193,13 @@ public class RadioService extends Service implements Player.Listener {
         state.station = name;
         streamIndex = 0;
         play();
+    }
+
+    private void step(int delta) {
+        int size = state.stations.size();
+        int current = state.stations.indexOf(state.station);
+        if (size == 0 || current < 0) return;
+        select(state.stations.get((current + delta + size) % size));
     }
 
     private void play() {

@@ -2,7 +2,9 @@
 <resources>
     <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/background</item>
-        <item name="android:colorAccent">#4DA3FF</item>
+        <item name="android:colorAccent">#7FA7C9</item>
+        <item name="android:statusBarColor">#26374A</item>
+        <item name="android:navigationBarColor">#14171C</item>
     </style>
-    <color name="background">#121821</color>
+    <color name="background">#14171C</color>
 </resources>
