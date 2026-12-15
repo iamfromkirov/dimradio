@@ -15,6 +15,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.view.KeyEvent;
 
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
@@ -98,8 +99,24 @@ public class RadioService extends Service implements Player.Listener {
             @Override public void onPlay() { play(); }
             @Override public void onPause() { pause(); }
             @Override public void onStop() { pause(); }
+            // Кнопки «вперёд/назад» на гарнитуре и в машине
+            @Override public boolean onMediaButtonEvent(Intent intent) {
+                KeyEvent key = intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+                if (key != null) {
+                    int code = key.getKeyCode();
+                    if (code == KeyEvent.KEYCODE_MEDIA_NEXT || code == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
+                        if (key.getAction() == KeyEvent.ACTION_DOWN && key.getRepeatCount() == 0) {
+                            step(code == KeyEvent.KEYCODE_MEDIA_NEXT ? 1 : -1);
+                        }
+                        return true;
+                    }
+                }
+                return super.onMediaButtonEvent(intent);
+            }
             @Override public void onCustomAction(String action, android.os.Bundle extras) {
-                if (ACTION_EXIT.equals(action)) exit();
+                if (ACTION_PREV.equals(action)) step(-1);
+                else if (ACTION_NEXT.equals(action)) step(1);
+                else if (ACTION_EXIT.equals(action)) exit();
             }
         });
         session.setActive(true);
@@ -297,7 +314,10 @@ public class RadioService extends Service implements Player.Listener {
                         | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP)
                 .setState(state.playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
                         PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f)
-                .addCustomAction(ACTION_EXIT, "Выход", R.drawable.ic_exit)
+                // без ACTION_SKIP_* эти кнопки занимают места prev/next со своими значками
+                .addCustomAction(ACTION_PREV, "Назад", R.drawable.ic_n_prev)
+                .addCustomAction(ACTION_NEXT, "Вперёд", R.drawable.ic_n_next)
+                .addCustomAction(ACTION_EXIT, "Выход", R.drawable.ic_n_exit)
                 .build());
     }
 
@@ -313,12 +333,14 @@ public class RadioService extends Service implements Player.Listener {
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .addAction(action(state.playing ? R.drawable.ic_pause : R.drawable.ic_play,
+                .addAction(action(R.drawable.ic_n_prev, "Назад", ACTION_PREV, 3))
+                .addAction(action(state.playing ? R.drawable.ic_n_pause : R.drawable.ic_n_play,
                         state.playing ? "Пауза" : "Играть", ACTION_TOGGLE, 1))
-                .addAction(action(R.drawable.ic_exit, "Выход", ACTION_EXIT, 2))
+                .addAction(action(R.drawable.ic_n_next, "Вперёд", ACTION_NEXT, 4))
+                .addAction(action(R.drawable.ic_n_exit, "Выход", ACTION_EXIT, 2))
                 .setStyle(new Notification.MediaStyle()
                         .setMediaSession(session.getSessionToken())
-                        .setShowActionsInCompactView(0, 1))
+                        .setShowActionsInCompactView(0, 1, 2))
                 .build();
     }
 
