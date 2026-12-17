@@ -35,6 +35,7 @@ public class MainActivity extends Activity implements RadioService.Listener {
     private static final int TEXT = 0xFFE6E9ED;
     private static final int MUTED = 0xFF8D97A5;
     private static final int EXIT_TEXT = 0xFFD98C8C;
+    private static final int HEART = 0xFFE05A5A;
 
     private LinearLayout stationList;
     private TextView statusView;
@@ -43,6 +44,7 @@ public class MainActivity extends Activity implements RadioService.Listener {
     private View prevButton;
     private View nextButton;
     private List<String> shownStations = new ArrayList<>();
+    private List<String> shownFavorites = new ArrayList<>();
     private String shownSelected;
 
     @Override
@@ -184,17 +186,18 @@ public class MainActivity extends Activity implements RadioService.Listener {
 
     @Override
     public void onState(RadioService.State state) {
-        boolean listChanged = !shownStations.equals(state.stations);
+        boolean listChanged = !shownStations.equals(state.stations)
+                || !shownFavorites.equals(state.favorites);
         boolean selectionChanged = state.station != null && !state.station.equals(shownSelected);
-        if (listChanged) showStations(state.stations);
+        if (listChanged) showStations(state.stations, state.favorites);
         shownSelected = state.station;
 
         for (int i = 0; i < stationList.getChildCount(); i++) {
-            TextView row = (TextView) stationList.getChildAt(i);
-            boolean selected = row.getText().toString().equals(state.station);
+            LinearLayout row = (LinearLayout) stationList.getChildAt(i);
+            TextView name = (TextView) row.getChildAt(1);
+            boolean selected = name.getText().toString().equals(state.station);
             row.setBackground(ripple(shape(selected ? SELECTED : Color.TRANSPARENT, 14)));
-            row.setTextColor(selected ? Color.WHITE : TEXT);
-            row.setSelected(selected);
+            name.setTextColor(selected ? Color.WHITE : TEXT);
             // при Prev/Next подкручиваем список к выбранной станции
             if (selected && (selectionChanged || listChanged)) {
                 row.post(() -> row.requestRectangleOnScreen(
@@ -218,19 +221,37 @@ public class MainActivity extends Activity implements RadioService.Listener {
         finishAndRemoveTask();
     }
 
-    private void showStations(List<String> stations) {
+    private void showStations(List<String> stations, List<String> favorites) {
         shownStations = new ArrayList<>(stations);
+        shownFavorites = new ArrayList<>(favorites);
         stationList.removeAllViews();
         for (String name : stations) {
-            TextView row = new TextView(this);
-            row.setText(name);
-            row.setTextSize(18);
-            row.setTextColor(TEXT);
-            row.setPadding(dp(16), dp(16), dp(16), dp(16));
+            boolean favorite = favorites.contains(name);
+
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
             row.setClickable(true);
             row.setFocusable(true);
             row.setOnClickListener(v -> startService(
                     command(RadioService.ACTION_STATION).putExtra(RadioService.EXTRA_STATION, name)));
+
+            ImageView heart = new ImageView(this);
+            heart.setImageResource(favorite ? R.drawable.ic_heart_filled : R.drawable.ic_heart);
+            heart.setImageTintList(ColorStateList.valueOf(favorite ? HEART : MUTED));
+            heart.setPadding(dp(12), dp(14), dp(8), dp(14));
+            heart.setContentDescription("Избранное");
+            heart.setOnClickListener(v -> startService(
+                    command(RadioService.ACTION_FAVORITE).putExtra(RadioService.EXTRA_STATION, name)));
+            row.addView(heart, new LinearLayout.LayoutParams(dp(52), dp(52)));
+
+            TextView label = new TextView(this);
+            label.setText(name);
+            label.setTextSize(18);
+            label.setTextColor(TEXT);
+            label.setPadding(dp(4), dp(16), dp(16), dp(16));
+            row.addView(label, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
             stationList.addView(row, matchWrap(2));
         }
     }

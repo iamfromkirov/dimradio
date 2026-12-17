@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.graphics.drawable.Icon;
 import android.media.MediaMetadata;
@@ -26,6 +27,8 @@ import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 
+import org.json.JSONArray;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,6 +41,7 @@ public class RadioService extends Service implements Player.Listener {
     static final String ACTION_TOGGLE = "ru.dimradio.TOGGLE";
     static final String ACTION_PREV = "ru.dimradio.PREV";
     static final String ACTION_NEXT = "ru.dimradio.NEXT";
+    static final String ACTION_FAVORITE = "ru.dimradio.FAVORITE";
     static final String ACTION_RELOAD = "ru.dimradio.RELOAD";
     static final String ACTION_EXIT = "ru.dimradio.EXIT";
     static final String EXTRA_STATION = "station";
@@ -49,7 +53,8 @@ public class RadioService extends Service implements Player.Listener {
 
     /** Состояние для экрана. Меняется только в главном потоке. */
     static final class State {
-        List<String> stations = new ArrayList<>();
+        List<String> stations = new ArrayList<>(); // в порядке показа: сначала любимые
+        List<String> favorites = new ArrayList<>();
         String station;
         String status = "Загрузка станций...";
         String details = "";
@@ -74,6 +79,7 @@ public class RadioService extends Service implements Player.Listener {
     private final Runnable retry = this::connect;
 
     private Map<String, List<String>> stations = new LinkedHashMap<>();
+    private final List<String> favorites = new ArrayList<>(); // первая — добавлена последней
     private ExoPlayer player;
     private MediaSession session;
     private int streamIndex;
@@ -84,6 +90,8 @@ public class RadioService extends Service implements Player.Listener {
     public void onCreate() {
         super.onCreate();
         state.stations = new ArrayList<>();
+        state.favorites = new ArrayList<>();
+        loadFavorites();
         state.station = null;
         state.status = "Загрузка станций...";
         state.details = "";
@@ -147,6 +155,8 @@ public class RadioService extends Service implements Player.Listener {
             if (state.playing) pause(); else play();
         } else if (ACTION_STATION.equals(action)) {
             select(intent.getStringExtra(EXTRA_STATION));
+        } else if (ACTION_FAVORITE.equals(action)) {
+            toggleFavorite(intent.getStringExtra(EXTRA_STATION));
         } else if (ACTION_PREV.equals(action)) {
             step(-1);
         } else if (ACTION_NEXT.equals(action)) {
@@ -177,7 +187,9 @@ public class RadioService extends Service implements Player.Listener {
         boolean first = state.station == null;
         List<String> oldUrls = first ? null : stations.get(state.station);
         stations = playlist.stations;
-        state.stations = new ArrayList<>(stations.keySet());
+        // станции, которых нет в загруженном плейлисте, из любимых убираем
+        if (favorites.retainAll(stations.keySet())) saveFavorites();
+        rebuildOrder();
         state.details = (playlist.fromCache ? "Сохранённый плейлист" : "Плейлист обновлён")
                 + ", станций: " + stations.size();
 
@@ -210,6 +222,44 @@ public class RadioService extends Service implements Player.Listener {
         state.station = name;
         streamIndex = 0;
         play();
+    }
+
+    private SharedPreferences prefs() {
+        return getSharedPreferences("dimradio", MODE_PRIVATE);
+    }
+
+    private void loadFavorites() {
+        favorites.clear();
+        try {
+            JSONArray array = new JSONArray(prefs().getString("favorites", "[]"));
+            for (int i = 0; i < array.length(); i++) {
+                String name = array.getString(i);
+                if (!favorites.contains(name)) favorites.add(name);
+            }
+        } catch (Exception ignored) {
+            favorites.clear();
+        }
+    }
+
+    private void saveFavorites() {
+        prefs().edit().putString("favorites", new JSONArray(favorites).toString()).apply();
+    }
+
+    /** Любимые сверху (новая — самая верхняя), остальные в порядке плейлиста. */
+    private void rebuildOrder() {
+        List<String> order = new ArrayList<>();
+        for (String name : favorites) if (stations.containsKey(name)) order.add(name);
+        for (String name : stations.keySet()) if (!favorites.contains(name)) order.add(name);
+        state.stations = order;
+        state.favorites = new ArrayList<>(favorites);
+    }
+
+    private void toggleFavorite(String name) {
+        if (name == null || !stations.containsKey(name)) return;
+        if (!favorites.remove(name)) favorites.add(0, name);
+        saveFavorites();
+        rebuildOrder();
+        setStatus(state.status, state.details); // обновить экран
     }
 
     private void step(int delta) {
